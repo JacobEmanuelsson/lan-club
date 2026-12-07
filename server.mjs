@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
@@ -10,11 +10,11 @@ const layout = [
   { name: 'Arena Row', seats: ['A01', 'A02', 'A03', 'A04', 'A05', 'A06'] },
 ];
 const hour = 3600000;
-const staticFiles = new Map([
-  ['/', ['index.html', 'text/html']],
-  ['/style.css', ['style.css', 'text/css']],
-  ['/app.js', ['app.js', 'text/javascript']],
+const assetTypes = new Map([
+  ['js', 'text/javascript'],
+  ['css', 'text/css'],
 ]);
+const frontend = new URL('./client/dist/', import.meta.url);
 
 function error(status, message) {
   return Object.assign(new Error(message), { status });
@@ -85,11 +85,19 @@ export function createApp(filename) {
     };
     try {
       const url = new URL(req.url, 'http://localhost');
-      if (req.method === 'GET' && staticFiles.has(url.pathname)) {
-        const [file, type] = staticFiles.get(url.pathname);
-        const contents = readFileSync(new URL('public/' + file, import.meta.url));
-        res.writeHead(200, { 'Content-Type': type + '; charset=utf-8' });
-        return res.end(contents);
+      if (req.method === 'GET') {
+        const asset = /^\/assets\/[\w-]+\.(js|css)$/.exec(url.pathname);
+        if (url.pathname === '/' || asset) {
+          const file = new URL(asset ? url.pathname.slice(1) : 'index.html', frontend);
+          if (!existsSync(file)) {
+            if (asset) throw error(404, 'Asset not found.');
+            throw error(503, 'Frontend build missing. Run npm run build or use the Vite dev server.');
+          }
+          res.writeHead(200, {
+            'Content-Type': (asset ? assetTypes.get(asset[1]) : 'text/html') + '; charset=utf-8',
+          });
+          return res.end(readFileSync(file));
+        }
       }
       if (req.method === 'GET' && url.pathname === '/api/floor') {
         const slot = Number(url.searchParams.get('slot'));
